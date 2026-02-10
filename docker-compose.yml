@@ -56,7 +56,7 @@ services:
         echo "Creating index template with ILM..."
         curl -s -X PUT "http://elasticsearch:9200/_index_template/waflog" \
           -H "Content-Type: application/json" \
-          -d '{"index_patterns":["waflog-*"],"template":{"settings":{"index.lifecycle.name":"waflog-retention","number_of_replicas":0}}}'
+          -d '{"index_patterns":["waflog-*"],"template":{"settings":{"index.lifecycle.name":"waflog-retention","number_of_replicas":0},"mappings":{"properties":{"upstream_header_time":{"type":"float"},"upstream_connect_time":{"type":"float"},"upstream_response_time":{"type":"float"},"request_time":{"type":"float"}}}}}'
         echo ""
 
         echo "Waiting for Kibana..."
