@@ -1,0 +1,95 @@
+# ELK Stack cho khách hàng VNIS
+# Auto setup: ILM 45 ngày, index pattern, dashboard VNIS
+# Deploy: git clone + docker compose up -d
+
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.17.24
+    container_name: es-customer
+    environment:
+      - discovery.type=single-node
+      - "ES_JAVA_OPTS=-Xms2g -Xmx2g"
+      - xpack.security.enabled=false
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    restart: unless-stopped
+    mem_limit: 3g
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:7.17.24
+    container_name: kibana-customer
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      - "5601:5601"
+    depends_on:
+      - elasticsearch
+    restart: unless-stopped
+    mem_limit: 1g
+
+  setup:
+    image: curlimages/curl:latest
+    container_name: elk-setup
+    depends_on:
+      - elasticsearch
+      - kibana
+    volumes:
+      - ./vnis-dashboard.json:/tmp/vnis-dashboard.json:ro
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        echo "=== ELK Customer Setup ==="
+
+        echo "Waiting for Elasticsearch..."
+        until curl -s http://elasticsearch:9200 > /dev/null 2>&1; do sleep 2; done
+        echo "Elasticsearch ready!"
+
+        echo "Creating ILM policy (45 days)..."
+        curl -s -X PUT "http://elasticsearch:9200/_ilm/policy/waflog-retention" \
+          -H "Content-Type: application/json" \
+          -d '{"policy":{"phases":{"hot":{"actions":{}},"delete":{"min_age":"45d","actions":{"delete":{}}}}}}'
+        echo ""
+
+        echo "Creating index template with ILM..."
+        curl -s -X PUT "http://elasticsearch:9200/_index_template/waflog" \
+          -H "Content-Type: application/json" \
+          -d '{"index_patterns":["waflog-*"],"template":{"settings":{"index.lifecycle.name":"waflog-retention","number_of_replicas":0}}}'
+        echo ""
+
+        echo "Waiting for Kibana..."
+        until curl -s http://kibana:5601/api/status > /dev/null 2>&1; do sleep 2; done
+        echo "Kibana ready!"
+
+        echo "Creating index pattern..."
+        curl -s -X POST "http://kibana:5601/api/saved_objects/index-pattern/waflog" \
+          -H "kbn-xsrf: true" \
+          -H "Content-Type: application/json" \
+          -d '{"attributes":{"title":"waflog-*","timeFieldName":"@timestamp"}}'
+        echo ""
+
+        echo "Setting default index pattern..."
+        curl -s -X POST "http://kibana:5601/api/kibana/settings" \
+          -H "kbn-xsrf: true" \
+          -H "Content-Type: application/json" \
+          -d '{"changes":{"defaultIndex":"waflog"}}'
+        echo ""
+
+        echo "Importing VNIS dashboard..."
+        curl -s -X POST "http://kibana:5601/api/kibana/dashboards/import?force=true" \
+          -H "kbn-xsrf: true" \
+          -H "Content-Type: application/json" \
+          -d @/tmp/vnis-dashboard.json > /dev/null
+        echo "Dashboard imported!"
+
+        echo ""
+        echo "=== Setup complete! ==="
+        echo "  - Log retention: 45 days"
+        echo "  - Dashboard: VNIS"
+        echo "  - Kibana: http://localhost:5601"
+
+volumes:
+  es-data:
+    driver: local
