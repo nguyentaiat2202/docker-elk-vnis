@@ -8,14 +8,13 @@ services:
     container_name: es-customer
     environment:
       - discovery.type=single-node
-      - "ES_JAVA_OPTS=-Xms2g -Xmx2g"
+      - "ES_JAVA_OPTS=-Xms${ES_HEAP:-4g} -Xmx${ES_HEAP:-4g}"
       - xpack.security.enabled=false
     volumes:
       - es-data:/usr/share/elasticsearch/data
     ports:
       - "9200:9200"
     restart: unless-stopped
-    mem_limit: 3g
 
   kibana:
     image: docker.elastic.co/kibana/kibana:7.17.24
@@ -27,7 +26,6 @@ services:
     depends_on:
       - elasticsearch
     restart: unless-stopped
-    mem_limit: 1g
 
   setup:
     image: curlimages/curl:latest
